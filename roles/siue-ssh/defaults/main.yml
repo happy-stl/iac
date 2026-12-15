@@ -1,0 +1,34 @@
+---
+# Default variables for siue-ssh role
+
+# Where the SSH client keeps its configuration.
+siue_ssh_dir: "{{ ansible_user_dir }}/.ssh"
+
+# Your login name on the department hosts. playbooks/siue.yml prompts for the
+# CAMPUS username, which is used here; set this when the two differ.
+siue_ssh_user: "{{ siue_krb5_user | default(ansible_user_id) }}"
+
+# The key offered to every host below.
+siue_ssh_identity_file: ~/.ssh/id_ed25519
+
+# Hosts to write, in order. `alias` is what you type after `ssh`, `hostname`
+# the machine it reaches. Optional: `user` (when it is not siue_ssh_user),
+# `proxy_jump` (the alias to connect through) and `local_forwards`, each one
+# "<local port> <host>:<port>" as the far side sees it. A host with forwards
+# also gets ExitOnForwardFailure, so a port that is already taken stops the
+# connection instead of leaving a tunnel that silently forwards nothing.
+siue_ssh_hosts:
+  - alias: home
+    hostname: home.cs.siue.edu
+  - alias: sff
+    hostname: sff.cs.siue.edu
+    local_forwards:
+      - 13389 eb3040-01.cs.siue.edu:3389
+      - 18000 localhost:8000
+      - 8443 localhost:443
+  - alias: hv-05
+    hostname: hv-05.cs.siue.edu
+    user: root
+    proxy_jump: sff
+  - alias: www.cs
+    hostname: www.cs.siue.edu

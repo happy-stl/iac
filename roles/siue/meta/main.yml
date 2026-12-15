@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: William Grim
-  description: SIUE setup - campus Kerberos and copier printing on Linux, and connecting a Windows PC to the shared copiers
+  description: SIUE setup - campus Kerberos, copier printing and SSH to the department hosts on Linux, and connecting a Windows PC to the shared copiers
   license: MIT
   min_ansible_version: "2.11"
   platforms:

@@ -34,10 +34,11 @@ This repository contains the following Ansible roles:
 | **mednafen-gaming** | Configures Mednafen emulator for gaming with proper audio, video, and controller settings | common |
 | **nvim-config** | Sets up Neovim with auto-updating buffer configuration for better development experience | common |
 | **windows-dev** | Windows development setup; makes Shift+Enter send a new line in Windows Terminal (for Claude Code over SSH and tmux) | None |
-| **siue** | SIUE setup. Linux: campus Kerberos and the Engineering copiers. Windows: connects the PC to the copiers a Linux machine shares | siue-kerberos, siue-printing, siue-printing-windows |
+| **siue** | SIUE setup. Linux: campus Kerberos, the Engineering copiers and SSH to the Computer Science hosts. Windows: connects the PC to the copiers a Linux machine shares | siue-kerberos, siue-printing, siue-ssh, siue-printing-windows |
 | **siue-kerberos** | Kerberos client for the `CAMPUS.SIUE.EDU` Active Directory realm, with an hourly ticket refresh | None |
 | **siue-printing** | CUPS queues for the Engineering Kyocera copiers through the campus print server, with Kerberos and job accounting; optionally shared to Windows PCs over HTTPS | siue-common, siue-kerberos |
 | **siue-common** | Settings both copier roles share: the queues, the shared-queue suffix, the certificate path | None |
+| **siue-ssh** | SSH client configuration for the Computer Science hosts: writes `~/.ssh/config.d/siue.conf`, with the `sff` jump host and its port forwards, and includes it from `~/.ssh/config` | None |
 | **siue-printing-windows** | Trusts the Linux print server's certificate on a Windows PC and adds the shared copiers as HTTPS printers | siue-common |
 
 ## SIUE setup
@@ -53,6 +54,12 @@ The playbook prompts for your CAMPUS username, your Kyocera copier account ID
 and any Windows PCs to share the copiers with, and keeps none of them in the
 repository. `siue-keytab` asks for your campus password once, so an hourly
 timer can keep a Kerberos ticket for printing.
+
+It also writes the Computer Science hosts to `~/.ssh/config.d/siue.conf` and
+includes that file from `~/.ssh/config`, logging in as your CAMPUS username
+(`-e siue_ssh_user=<name>` when your department login differs). `ssh -fN sff`
+then opens the forwarded ports in the background. The hosts are
+`siue_ssh_hosts` in `roles/siue-ssh/defaults/main.yml`.
 
 ### Connecting a Windows PC
 

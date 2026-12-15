@@ -1,0 +1,18 @@
+# Written by Ansible (role siue-ssh). Changes made here are overwritten on the
+# next run; change siue_ssh_hosts instead.
+{% for host in siue_ssh_hosts %}
+
+Host {{ host.alias }}
+    HostName {{ host.hostname }}
+    User {{ host.user | default(siue_ssh_user) }}
+    IdentityFile {{ siue_ssh_identity_file }}
+{% if host.proxy_jump is defined %}
+    ProxyJump {{ host.proxy_jump }}
+{% endif %}
+{% for forward in host.local_forwards | default([]) %}
+    LocalForward {{ forward }}
+{% endfor %}
+{% if host.local_forwards | default([]) %}
+    ExitOnForwardFailure yes
+{% endif %}
+{% endfor %}

@@ -1,0 +1,56 @@
+---
+# The hosts live in a file of their own, which ~/.ssh/config includes, so this
+# role owns one whole file and never rewrites anything written by hand.
+- name: Look for an existing SSH config
+  stat:
+    path: "{{ siue_ssh_dir }}/config"
+  register: siue_ssh_config_stat
+
+- name: Read the existing SSH config
+  slurp:
+    src: "{{ siue_ssh_dir }}/config"
+  register: siue_ssh_config_read
+  when: siue_ssh_config_stat.stat.exists
+
+# A host defined in both places gets its forwards twice. The second copy
+# cannot bind its port, and with ExitOnForwardFailure that ends the connection.
+- name: Check the config does not already define these hosts
+  assert:
+    that: siue_ssh_clashes | length == 0
+    fail_msg: >-
+      {{ siue_ssh_dir }}/config already defines
+      {{ siue_ssh_clashes | unique | join(', ') }}.
+      Remove those Host blocks (this role writes them to
+      config.d/siue.conf) and run the playbook again.
+    quiet: yes
+  vars:
+    siue_ssh_aliases: "{{ siue_ssh_hosts | map(attribute='alias') | map('regex_escape') | join('|') }}"
+    siue_ssh_clash_pattern: '(?im)^[ \t]*Host[ \t]+(?:[^\n]*[ \t])?({{ siue_ssh_aliases }})(?=[ \t]|$)'
+    siue_ssh_clashes: >-
+      {{ siue_ssh_config_read.content | default('') | b64decode
+         | regex_findall(siue_ssh_clash_pattern) }}
+
+- name: Create the SSH configuration directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0700'
+  loop:
+    - "{{ siue_ssh_dir }}"
+    - "{{ siue_ssh_dir }}/config.d"
+
+- name: Write the SIUE hosts
+  template:
+    src: siue.conf.j2
+    dest: "{{ siue_ssh_dir }}/config.d/siue.conf"
+    mode: '0600'
+    validate: ssh -G -F %s localhost
+
+# First in the file: an Include after a Host line applies to that host only.
+- name: Include the SIUE hosts from the SSH config
+  lineinfile:
+    path: "{{ siue_ssh_dir }}/config"
+    line: Include config.d/siue.conf
+    insertbefore: BOF
+    create: yes
+    mode: '0600'
