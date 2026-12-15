@@ -1,6 +1,6 @@
 ---
 # The hosts live in a file of their own, which ~/.ssh/config includes, so this
-# role owns one whole file and never rewrites anything written by hand.
+# role owns one whole file and never rewrites a Host block written by hand.
 - name: Look for an existing SSH config
   stat:
     path: "{{ siue_ssh_dir }}/config"
@@ -14,6 +14,7 @@
 
 # A host defined in both places gets its forwards twice. The second copy
 # cannot bind its port, and with ExitOnForwardFailure that ends the connection.
+# Checked before anything is written; a trailing "# comment" is not a name.
 - name: Check the config does not already define these hosts
   assert:
     that: siue_ssh_clashes | length == 0
@@ -25,7 +26,7 @@
     quiet: yes
   vars:
     siue_ssh_aliases: "{{ siue_ssh_hosts | map(attribute='alias') | map('regex_escape') | join('|') }}"
-    siue_ssh_clash_pattern: '(?im)^[ \t]*Host[ \t]+(?:[^\n]*[ \t])?({{ siue_ssh_aliases }})(?=[ \t]|$)'
+    siue_ssh_clash_pattern: '(?im)^[ \t]*Host[ \t]+(?:[^\n#]*[ \t])?({{ siue_ssh_aliases }})(?=[ \t]|$)'
     siue_ssh_clashes: >-
       {{ siue_ssh_config_read.content | default('') | b64decode
          | regex_findall(siue_ssh_clash_pattern) }}
@@ -46,11 +47,46 @@
     mode: '0600'
     validate: ssh -G -F %s localhost
 
-# First in the file: an Include after a Host line applies to that host only.
-- name: Include the SIUE hosts from the SSH config
-  lineinfile:
-    path: "{{ siue_ssh_dir }}/config"
-    line: Include config.d/siue.conf
-    insertbefore: BOF
-    create: yes
+# First in the file: an Include after a Host line applies to that host only, so
+# one found further down is moved up. The path is absolute because ssh reads a
+# relative one from ~/.ssh, wherever the including file is. Everything else in
+# the file is kept as it was.
+- name: Include the SIUE hosts first in the SSH config
+  copy:
+    content: "{{ siue_ssh_include }}\n{{ siue_ssh_config_rest }}"
+    dest: "{{ siue_ssh_dir }}/config"
     mode: '0600'
+  vars:
+    siue_ssh_include: 'Include "{{ siue_ssh_dir }}/config.d/siue.conf"'
+    siue_ssh_include_line: '(?m)^[ \t]*{{ siue_ssh_include | regex_escape }}[ \t]*(?:\n|$)'
+    siue_ssh_config_rest: >-
+      {{ siue_ssh_config_read.content | default('') | b64decode
+         | regex_replace(siue_ssh_include_line, '') }}
+
+# ssh's own answer, which also sees what the check above cannot: a host that
+# another included file or a Match block defines as well.
+- name: Ask ssh how it resolves each host
+  command: ssh -G -F {{ (siue_ssh_dir ~ '/config') | quote }} {{ item.alias | quote }}
+  register: siue_ssh_resolved
+  changed_when: false
+  when: not ansible_check_mode
+  loop: "{{ siue_ssh_hosts }}"
+  loop_control:
+    label: "{{ item.alias }}"
+
+- name: Check each host resolves to what was written
+  assert:
+    that:
+      - ('hostname ' ~ item.item.hostname) in item.stdout_lines
+      - item.stdout_lines | select('match', 'localforward ') | list | length
+        == item.item.local_forwards | default([]) | length
+    fail_msg: >-
+      ssh does not resolve {{ item.item.alias }} to the host and forwards in
+      config.d/siue.conf. Something else {{ siue_ssh_dir }}/config reads
+      defines it too: run `ssh -G {{ item.item.alias }}`, remove the other
+      definition and run the playbook again.
+    quiet: yes
+  when: not ansible_check_mode
+  loop: "{{ siue_ssh_resolved.results }}"
+  loop_control:
+    label: "{{ item.item.alias }}"
