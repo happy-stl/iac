@@ -1,6 +1,7 @@
 ---
-# Linux: campus Kerberos and the copier queues. Windows: connect to the queues
-# a Linux machine shares (run the Linux play first).
+# Linux: campus Kerberos, the copier queues and SSH to the department hosts.
+# Windows: connect to the queues a Linux machine shares (run the Linux play
+# first).
 - name: Set up SIUE Kerberos (Linux)
   include_role:
     name: siue-kerberos
@@ -9,6 +10,11 @@
 - name: Set up the SIUE copiers (Linux)
   include_role:
     name: siue-printing
+  when: ansible_system == "Linux"
+
+- name: Set up SSH to the SIUE hosts (Linux)
+  include_role:
+    name: siue-ssh
   when: ansible_system == "Linux"
 
 - name: Connect to the shared SIUE copiers (Windows)

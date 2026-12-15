@@ -1,5 +1,6 @@
 ---
-# SIUE machine setup: campus Kerberos and the Engineering copiers.
+# SIUE machine setup: campus Kerberos, the Engineering copiers and SSH to the
+# Computer Science hosts.
 #
 #   ansible-playbook -K playbooks/siue.yml
 #   siue-keytab        # once, then after every campus password change

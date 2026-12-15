@@ -1,0 +1,128 @@
+---
+# The hosts live in a file of their own, which ~/.ssh/config includes, so this
+# role owns one whole file and never rewrites a Host block written by hand.
+- name: Look for an existing SSH config
+  stat:
+    path: "{{ siue_ssh_dir }}/config"
+  register: siue_ssh_config_stat
+
+- name: Read the existing SSH config
+  slurp:
+    src: "{{ siue_ssh_dir }}/config"
+  register: siue_ssh_config_read
+  when: siue_ssh_config_stat.stat.exists
+
+# A host defined in both places gets its forwards twice. The second copy
+# cannot bind its port, and with ExitOnForwardFailure that ends the connection.
+# Checked before anything is written; a trailing "# comment" is not a name.
+- name: Check the config does not already define these hosts
+  assert:
+    that: siue_ssh_clashes | length == 0
+    fail_msg: >-
+      {{ siue_ssh_dir }}/config already defines
+      {{ siue_ssh_clashes | unique | join(', ') }}.
+      Remove those Host blocks (this role writes them to
+      config.d/siue.conf) and run the playbook again.
+    quiet: yes
+  vars:
+    siue_ssh_aliases: "{{ siue_ssh_hosts | map(attribute='alias') | map('regex_escape') | join('|') }}"
+    siue_ssh_clash_pattern: '(?im)^[ \t]*Host[ \t]+(?:[^\n#]*[ \t])?({{ siue_ssh_aliases }})(?=[ \t]|$)'
+    siue_ssh_clashes: >-
+      {{ siue_ssh_config_read.content | default('') | b64decode
+         | regex_findall(siue_ssh_clash_pattern) }}
+
+# ssh's own answer, taken from a staged copy before anything is installed. It
+# sees what the check above cannot: a host that another included file or a
+# Match block defines as well.
+- name: Check and install the SSH configuration
+  vars:
+    siue_ssh_include: 'Include "{{ siue_ssh_dir }}/config.d/siue.conf"'
+    siue_ssh_include_line: '(?m)^[ \t]*{{ siue_ssh_include | regex_escape }}[ \t]*(?:\n|$)'
+    siue_ssh_config_rest: >-
+      {{ siue_ssh_config_read.content | default('') | b64decode
+         | regex_replace(siue_ssh_include_line, '') }}
+  block:
+    # Staging is scratch work, so none of it is reported as a change.
+    - name: Stage the configuration and ask ssh how it resolves each host
+      when: not ansible_check_mode
+      block:
+        - name: Create a staging directory
+          tempfile:
+            state: directory
+            prefix: siue-ssh.
+          register: siue_ssh_staging
+          changed_when: false
+
+        - name: Stage the SIUE hosts
+          template:
+            src: siue.conf.j2
+            dest: "{{ siue_ssh_staging.path }}/siue.conf"
+            mode: '0600'
+          changed_when: false
+
+        - name: Stage the SSH config
+          copy:
+            content: "Include \"{{ siue_ssh_staging.path }}/siue.conf\"\n{{ siue_ssh_config_rest }}"
+            dest: "{{ siue_ssh_staging.path }}/config"
+            mode: '0600'
+          changed_when: false
+
+        - name: Ask ssh how it resolves each host
+          command: ssh -G -F {{ (siue_ssh_staging.path ~ '/config') | quote }} {{ item.alias | quote }}
+          register: siue_ssh_resolved
+          changed_when: false
+          loop: "{{ siue_ssh_hosts }}"
+          loop_control:
+            label: "{{ item.alias }}"
+
+        - name: Check each host resolves to what is about to be written
+          assert:
+            that:
+              - ('hostname ' ~ item.item.hostname) in item.stdout_lines
+              - item.stdout_lines | select('match', 'localforward ') | list | length
+                == item.item.local_forwards | default([]) | length
+            fail_msg: >-
+              ssh would not resolve {{ item.item.alias }} to the host and
+              forwards this role writes. Something else
+              {{ siue_ssh_dir }}/config reads defines it too: run
+              `ssh -G {{ item.item.alias }}`, remove that definition and run
+              the playbook again. Nothing was changed.
+            quiet: yes
+          loop: "{{ siue_ssh_resolved.results }}"
+          loop_control:
+            label: "{{ item.item.alias }}"
+      always:
+        - name: Remove the staging directory
+          file:
+            path: "{{ siue_ssh_staging.path }}"
+            state: absent
+          changed_when: false
+          when: siue_ssh_staging.path is defined
+
+    - name: Create the SSH configuration directories
+      file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0700'
+      loop:
+        - "{{ siue_ssh_dir }}"
+        - "{{ siue_ssh_dir }}/config.d"
+
+    - name: Write the SIUE hosts
+      template:
+        src: siue.conf.j2
+        dest: "{{ siue_ssh_dir }}/config.d/siue.conf"
+        mode: '0600'
+        validate: ssh -G -F %s localhost
+
+    # First in the file: an Include after a Host line applies to that host
+    # only, so one found further down is moved up. The path is absolute because
+    # ssh reads a relative one from ~/.ssh, wherever the including file is.
+    # Everything else in the file is kept as it was, and so is a symlink to a
+    # config kept elsewhere.
+    - name: Include the SIUE hosts first in the SSH config
+      copy:
+        content: "{{ siue_ssh_include }}\n{{ siue_ssh_config_rest }}"
+        dest: "{{ siue_ssh_dir }}/config"
+        mode: '0600'
+        follow: yes
