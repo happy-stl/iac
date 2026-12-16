@@ -345,8 +345,20 @@ sudo chmod 0700 /usr/lib/cups/backend/spoolss-$USER
 These take no login from Windows; the backend supplies yours. Their descriptions are what Windows
 lists, so keep them short.
 
+The twins use copies of the Kyocera model files that differ in one thing: the device ID they report.
+A Windows PC that has Kyocera's print add-on installed matches the Kyocera ID to it and then fails
+to add the printer. With a neutral ID, Windows uses its own IPP driver, which reads the copier's
+options from this machine.
+
 ```bash
-PPD=/usr/share/kyocera10.1/ppd10.1
+SRC=/usr/share/kyocera10.1/ppd10.1
+PPD=/usr/local/share/siue-printing/ppd
+
+sudo install -d -m 0755 $PPD
+for f in Kyocera_TASKalfa_6003i.ppd Kyocera_TASKalfa_7003i.ppd; do
+  LC_ALL=C sed 's|^\*1284DeviceID:.*|*1284DeviceID: "MFG:SIUE;MDL:Copier;CMD:POSTSCRIPT;"|' \
+    $SRC/$f | sudo tee $PPD/$f >/dev/null
+done
 
 sudo lpadmin -p ENG2ndFloorKyocera-win -E \
   -v spoolss-$USER://kyocera.campus.siue.edu/ENG2ndFloorKyoceraCopyRoom \
@@ -472,23 +484,32 @@ Invoke-WebRequest -UseBasicParsing "https://${h}:631/printers/ENG3rdFloorKyocera
 `StatusCode : 200` means the PC trusts the certificate. An error about a "trust relationship" means
 the import did not take: it needs an Administrator PowerShell.
 
-## 2. Add each printer by name
+## 2. Add each printer by its address
 
-1. Open **Settings → Bluetooth & devices → Printers & scanners** and choose **Add device**.
-2. Choose **Add manually**, then **Select a shared printer by name**, and enter the queue's address:
+In PowerShell run as Administrator:
 
-   ```text
-   https://<linux-host>:631/printers/ENG2ndFloorKyocera-win
-   https://<linux-host>:631/printers/ENG3rdFloorKyocera-win
-   ```
+```powershell
+$h = '<linux-host>'
+Add-Printer -Name 'ENG 2nd Floor Copier' -IppURL "https://${h}:631/printers/ENG2ndFloorKyocera-win"
+Add-Printer -Name 'ENG 3rd Floor Copier' -IppURL "https://${h}:631/printers/ENG3rdFloorKyocera-win"
+```
 
-3. When Windows asks for a driver, choose **Microsoft → Microsoft PS Class Driver**. Windows then
-   sends PostScript, and the Linux machine renders it with the Kyocera driver and adds your account
-   ID.
+Each takes a few seconds and uses the **Microsoft IPP Class Driver**. That driver asks the Linux
+machine what the copier can do, so the print dialog offers one- or two-sided printing, paper size
+and tray, and sends your choice with each job. Two-sided is the default, as it is on Linux. The
+Linux machine renders the job with the Kyocera driver and adds your account ID.
 
-> **Why not the discovery list?** The queues are deliberately not advertised. Windows can only add a
-> discovered printer with its own IPP Class Driver, after about a minute searching Windows Update
-> for a Kyocera driver, so the address and the PS Class Driver are the dependable route.
+Stapling and punching are not offered: the Kyocera model file does not describe them in a form
+Windows' driver reads.
+
+> **If `Add-Printer` fails after about 90 seconds** with "The specified WSD or IPP print device was
+> not found", the queue is still reporting the Kyocera device ID. Create the twins as in
+> [Create the shared twin queues](#2-create-the-shared-twin-queues), or run `playbooks/siue.yml`
+> again.
+
+> **Why not Add device → Select a shared printer by name?** That makes an Internet port and asks
+> you to pick a driver. The generic PostScript driver it offers prints, but knows nothing about the
+> copier, so Windows shows no two-sided or tray choices.
 
 ## 3. Print a test page
 
@@ -543,6 +564,7 @@ rpcclient --use-kerberos=required kyocera.campus.siue.edu \
 | **Windows sharing only**                               |                                                                                                                    |
 | `/usr/lib/cups/backend/spoolss-<user>`                 | Prints with your ticket for network jobs                                                                           |
 | `ENG2ndFloorKyocera-win`, `ENG3rdFloorKyocera-win`     | Shared queues                                                                                                      |
+| `/usr/local/share/siue-printing/ppd/`                  | Copies of the Kyocera model files with a neutral device ID, for the shared queues                                  |
 | `/etc/cups/ssl/<host>.crt`, `.key`                     | Long-lived certificate for HTTPS                                                                                   |
 | `/etc/cups/siue-print-server.crt`                      | (Ansible only) A readable copy of the certificate, which `playbooks/windows.yml` gives the PCs                     |
 | `/etc/cups/cupsd.conf`                                 | Network listener, no advertising, never idles out, HTTPS-only access for the PC to the shared queues and web pages |
@@ -551,5 +573,4 @@ rpcclient --use-kerberos=required kyocera.campus.siue.edu \
 | `/etc/cups/siue-print-share-clients`                   | (Ansible only) The PCs the firewall was opened for, so a later run removes only its own rules                      |
 | **Windows PC (Ansible play)**                          |                                                                                                                    |
 | The Linux machine's certificate in `LocalMachine\Root` | Lets Windows trust the HTTPS printers                                                                              |
-| `Microsoft PS Class Driver`                            | Driver for both printers                                                                                           |
-| `ENG 2nd Floor Copier`, `ENG 3rd Floor Copier`         | Printers on Internet ports, `https://<linux-host>:631/printers/…-win`                                              |
+| `ENG 2nd Floor Copier`, `ENG 3rd Floor Copier`         | Printers on the Microsoft IPP Class Driver, at `https://<linux-host>:631/printers/…-win`                           |

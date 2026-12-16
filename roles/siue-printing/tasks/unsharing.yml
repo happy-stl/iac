@@ -20,6 +20,12 @@
     label: "{{ item.item.name }}{{ siue_print_share_suffix }}"
   become: yes
 
+- name: Remove the shared queues' model files
+  file:
+    path: "{{ siue_print_share_ppd_dir | dirname }}"
+    state: absent
+  become: yes
+
 - name: Remove the certificate copy for Windows PCs
   file:
     path: "{{ siue_print_public_cert }}"
