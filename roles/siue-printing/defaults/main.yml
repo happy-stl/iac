@@ -35,7 +35,7 @@ siue_print_share_clients: []
 siue_print_share_device_id: "MFG:SIUE;MDL:Copier;CMD:POSTSCRIPT;"
 
 # Where the twins' copies of the model files, with that ID, are kept.
-siue_print_share_ppd_dir: /usr/local/share/siue-printing/ppd
+siue_print_share_ppd_dir: /usr/local/share/siue-printing-ppd
 
 # Kyocera's Linux driver bundle. The checksum pins the exact archive.
 siue_kyocera_archive_url: "https://www.kyoceradocumentsolutions.us/content/dam/download-center-americas-cf/us/drivers/drivers/KyoceraLinuxPackages_20240521_tar_gz.download.gz"

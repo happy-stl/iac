@@ -22,7 +22,7 @@
 
 - name: Remove the shared queues' model files
   file:
-    path: "{{ siue_print_share_ppd_dir | dirname }}"
+    path: "{{ siue_print_share_ppd_dir }}"
     state: absent
   become: yes
 

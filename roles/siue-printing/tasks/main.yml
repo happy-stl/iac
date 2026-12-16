@@ -136,7 +136,8 @@
   become: yes
   when: siue_print_share_clients | length > 0
 
-# sed rather than a template: the model files are not UTF-8.
+# awk rather than a template: the model files are not UTF-8. The ID reaches
+# awk through the environment, which takes it literally.
 - name: Copy each model file with the shared queues' device ID
   shell: |
     set -eu
@@ -145,12 +146,14 @@
     grep -q '^\*1284DeviceID:' "$src"
     new=$(mktemp "$dest.XXXXXX")
     trap 'rm -f "$new"' EXIT
-    LC_ALL=C sed 's|^\*1284DeviceID:.*|*1284DeviceID: "{{ siue_print_share_device_id }}"|' "$src" > "$new"
+    LC_ALL=C awk '/^\*1284DeviceID:/ { print "*1284DeviceID: \"" ENVIRON["SIUE_DEVICE_ID"] "\""; next } { print }' "$src" > "$new"
     if ! cmp -s "$new" "$dest"; then
       chmod 0644 "$new"
       mv "$new" "$dest"
       echo changed
     fi
+  environment:
+    SIUE_DEVICE_ID: "{{ siue_print_share_device_id }}"
   register: siue_print_share_ppd
   changed_when: "'changed' in siue_print_share_ppd.stdout"
   loop: "{{ siue_print_queues }}"
@@ -188,7 +191,7 @@
   command: >-
     lpadmin -p {{ queue }} -E
     -v {{ uri }}
-    -P {{ ppd }}
+    -P {{ ppd | quote }}
     -D "{{ description }}"
     -L "{{ item.location }}"
     -o auth-info-required={{ 'none' if item.shared else 'negotiate' }}

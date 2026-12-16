@@ -69,6 +69,9 @@
       $url    = 'https://{{ siue_print_server_host }}:631/printers/{{ item.name }}{{ siue_print_share_suffix }}'
       $driver = '{{ siue_print_windows_driver }}'
       $Ansible.Changed = $false
+      # Any cmdlet that fails stops the script, so a failed removal or rename
+      # fails the task.
+      $ErrorActionPreference = 'Stop'
 
       # An IPP printer's port is a device whose parent holds the address.
       function Test-Address($printer) {

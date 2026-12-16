@@ -352,7 +352,7 @@ options from this machine.
 
 ```bash
 SRC=/usr/share/kyocera10.1/ppd10.1
-PPD=/usr/local/share/siue-printing/ppd
+PPD=/usr/local/share/siue-printing-ppd
 
 sudo install -d -m 0755 $PPD
 for f in Kyocera_TASKalfa_6003i.ppd Kyocera_TASKalfa_7003i.ppd; do
@@ -564,7 +564,7 @@ rpcclient --use-kerberos=required kyocera.campus.siue.edu \
 | **Windows sharing only**                               |                                                                                                                    |
 | `/usr/lib/cups/backend/spoolss-<user>`                 | Prints with your ticket for network jobs                                                                           |
 | `ENG2ndFloorKyocera-win`, `ENG3rdFloorKyocera-win`     | Shared queues                                                                                                      |
-| `/usr/local/share/siue-printing/ppd/`                  | Copies of the Kyocera model files with a neutral device ID, for the shared queues                                  |
+| `/usr/local/share/siue-printing-ppd/`                  | Copies of the Kyocera model files with a neutral device ID, for the shared queues                                  |
 | `/etc/cups/ssl/<host>.crt`, `.key`                     | Long-lived certificate for HTTPS                                                                                   |
 | `/etc/cups/siue-print-server.crt`                      | (Ansible only) A readable copy of the certificate, which `playbooks/windows.yml` gives the PCs                     |
 | `/etc/cups/cupsd.conf`                                 | Network listener, no advertising, never idles out, HTTPS-only access for the PC to the shared queues and web pages |
