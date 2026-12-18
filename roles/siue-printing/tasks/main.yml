@@ -128,9 +128,43 @@
     state: absent
   become: yes
 
+- name: Create the folder for the shared queues' model files
+  file:
+    path: "{{ siue_print_share_ppd_dir }}"
+    state: directory
+    mode: '0755'
+  become: yes
+  when: siue_print_share_clients | length > 0
+
+# awk rather than a template: the model files are not UTF-8. The ID reaches
+# awk through the environment, which takes it literally.
+- name: Copy each model file with the shared queues' device ID
+  shell: |
+    set -eu
+    src={{ (siue_kyocera_ppd_dir ~ '/' ~ item.ppd) | quote }}
+    dest={{ (siue_print_share_ppd_dir ~ '/' ~ item.ppd) | quote }}
+    grep -q '^\*1284DeviceID:' "$src"
+    new=$(mktemp "$dest.XXXXXX")
+    trap 'rm -f "$new"' EXIT
+    LC_ALL=C awk '/^\*1284DeviceID:/ { print "*1284DeviceID: \"" ENVIRON["SIUE_DEVICE_ID"] "\""; next } { print }' "$src" > "$new"
+    if ! cmp -s "$new" "$dest"; then
+      chmod 0644 "$new"
+      mv "$new" "$dest"
+      echo changed
+    fi
+  environment:
+    SIUE_DEVICE_ID: "{{ siue_print_share_device_id }}"
+  register: siue_print_share_ppd
+  changed_when: "'changed' in siue_print_share_ppd.stdout"
+  loop: "{{ siue_print_queues }}"
+  loop_control:
+    label: "{{ item.ppd }}"
+  become: yes
+  when: siue_print_share_clients | length > 0
+
 - name: Compare each queue with its wanted settings
   script: >-
-    queue-matches.py {{ queue | quote }} {{ (siue_kyocera_ppd_dir ~ '/' ~ item.ppd) | quote }}
+    queue-matches.py {{ queue | quote }} {{ ppd | quote }}
     {{ ('device-uri=' ~ uri) | quote }}
     {{ ('printer-info=' ~ description) | quote }}
     {{ ('printer-location=' ~ item.location) | quote }}
@@ -141,6 +175,7 @@
   become: yes    # printers.conf is root-only
   vars:
     queue: "{{ item.name }}{{ siue_print_share_suffix if item.shared else '' }}"
+    ppd: "{{ siue_print_share_ppd_dir if item.shared else siue_kyocera_ppd_dir }}/{{ item.ppd }}"
     scheme: "{{ 'spoolss-' ~ siue_print_user if item.shared else 'spoolss' }}"
     uri: "{{ scheme }}://{{ siue_print_server }}/{{ item.share }}"
     description: "{{ (item.short_name ~ ' (' ~ siue_print_user ~ \"'s private share)\") if item.shared else item.description }}"
@@ -156,13 +191,14 @@
   command: >-
     lpadmin -p {{ queue }} -E
     -v {{ uri }}
-    -P {{ siue_kyocera_ppd_dir }}/{{ item.ppd }}
+    -P {{ ppd | quote }}
     -D "{{ description }}"
     -L "{{ item.location }}"
     -o auth-info-required={{ 'none' if item.shared else 'negotiate' }}
     -o printer-is-shared={{ 'true' if item.shared else 'false' }}
   vars:
     queue: "{{ item.name }}{{ siue_print_share_suffix if item.shared else '' }}"
+    ppd: "{{ siue_print_share_ppd_dir if item.shared else siue_kyocera_ppd_dir }}/{{ item.ppd }}"
     scheme: "{{ 'spoolss-' ~ siue_print_user if item.shared else 'spoolss' }}"
     uri: "{{ scheme }}://{{ siue_print_server }}/{{ item.share }}"
     description: "{{ (item.short_name ~ ' (' ~ siue_print_user ~ \"'s private share)\") if item.shared else item.description }}"
@@ -206,9 +242,8 @@
   become: yes
   notify: Restart cups
 
-# Nothing is advertised over DNS-SD, shared or not: Windows' "Add device"
-# route picks its own IPP driver after a minute's Windows Update search, so
-# PCs are connected by playbooks/windows.yml instead, with the PS driver.
+# Nothing is advertised over DNS-SD, shared or not: the shared queues are for
+# the listed PCs only, and playbooks/windows.yml connects those by address.
 - name: Keep CUPS from advertising the queues
   lineinfile:
     path: /etc/cups/cupsd.conf

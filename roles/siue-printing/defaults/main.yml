@@ -27,6 +27,16 @@ siue_print_server: kyocera.campus.siue.edu
 # nothing.
 siue_print_share_clients: []
 
+# What the shared twins say they are (IEEE 1284 device ID). With the Kyocera
+# model's own ID, a Windows PC that has Kyocera's print add-on installed matches
+# the queue to it and then fails to add the printer; with this one Windows uses
+# its own IPP driver. Only this ID changes: the twins keep the Kyocera model
+# file's options and filters.
+siue_print_share_device_id: "MFG:SIUE;MDL:Copier;CMD:POSTSCRIPT;"
+
+# Where the twins' copies of the model files, with that ID, are kept.
+siue_print_share_ppd_dir: /usr/local/share/siue-printing-ppd
+
 # Kyocera's Linux driver bundle. The checksum pins the exact archive.
 siue_kyocera_archive_url: "https://www.kyoceradocumentsolutions.us/content/dam/download-center-americas-cf/us/drivers/drivers/KyoceraLinuxPackages_20240521_tar_gz.download.gz"
 siue_kyocera_archive_sha256: 14235a8e4dbe9f2fdff481252e2cc64431f59a7dcf2497ef54852fb30211568f

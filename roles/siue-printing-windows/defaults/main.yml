@@ -14,6 +14,8 @@ siue_print_server_host: "{{ lookup('pipe', 'hostname -f') }}"
 # the siue-common role.
 siue_print_server_cert: "{{ siue_print_public_cert }}"
 
-# A plain PostScript driver: Windows sends PostScript, and the Linux machine
-# renders it with the Kyocera driver and adds the job-accounting code.
-siue_print_windows_driver: Microsoft PS Class Driver
+# The driver Windows picks for a printer added by its IPP address. It reads the
+# copier's options (sides, paper, tray) from the Linux machine, which renders
+# the job with the Kyocera driver and adds the job-accounting code. The role
+# stops if Windows picks another driver.
+siue_print_windows_driver: Microsoft IPP Class Driver

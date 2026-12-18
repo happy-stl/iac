@@ -3,8 +3,10 @@
 Usage: queue-matches.py QUEUE PPD KEY=VALUE...
 
 Compares the queue's entry in /etc/cups/printers.conf against each KEY=VALUE
-(IPP attribute names) and against the model name (*NickName) in PPD, and
-prints "match" or "differs". A queue that does not exist differs.
+(IPP attribute names) and against the model name (*NickName) in PPD, compares
+the device ID (*1284DeviceID) in the queue's installed model file against the
+one in PPD, and prints "match" or "differs". A queue that does not exist
+differs.
 
 printers.conf is read rather than `lpoptions`, which prints values in single
 quotes without escaping quotes inside them. It is root-only, so run this as
@@ -27,9 +29,21 @@ FIELDS = {
 
 queue, ppd, *pairs = sys.argv[1:]
 want = dict(pair.split("=", 1) for pair in pairs)
+
+
+def device_ids(path):
+    """The *1284DeviceID lines of a model file, or None if it cannot be read."""
+    try:
+        with open(path, encoding="latin-1") as f:
+            return re.findall(r'^\*1284DeviceID:\s*"([^"]*)"', f.read(), re.M)
+    except OSError:
+        return None
+
+
 with open(ppd, encoding="latin-1") as f:
     nick = re.search(r'^\*NickName:\s*"([^"]*)"', f.read(), re.M)
 want["printer-make-and-model"] = nick.group(1) if nick else ""
+same_device_id = device_ids(ppd) == device_ids(f"/etc/cups/ppd/{queue}.ppd")
 
 have, inside = None, False
 with open("/etc/cups/printers.conf", encoding="utf-8") as f:
@@ -47,6 +61,6 @@ if have is not None:
     # printers.conf omits AuthInfoRequired when it is "none".
     have.setdefault("AuthInfoRequired", "none")
 
-print("match" if have is not None and all(
+print("match" if have is not None and same_device_id and all(
     have.get(FIELDS[k][0]) == FIELDS[k][1](v) for k, v in want.items()
 ) else "differs")

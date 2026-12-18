@@ -39,7 +39,7 @@ This repository contains the following Ansible roles:
 | **siue-printing** | CUPS queues for the Engineering Kyocera copiers through the campus print server, with Kerberos and job accounting; optionally shared to Windows PCs over HTTPS | siue-common, siue-kerberos |
 | **siue-common** | Settings both copier roles share: the queues, the shared-queue suffix, the certificate path | None |
 | **siue-ssh** | SSH client configuration for the Computer Science hosts: writes `~/.ssh/config.d/siue.conf`, with the `sff` jump host and its port forwards, and includes it from `~/.ssh/config` | None |
-| **siue-printing-windows** | Trusts the Linux print server's certificate on a Windows PC and adds the shared copiers as HTTPS printers | siue-common |
+| **siue-printing-windows** | Trusts the Linux print server's certificate on a Windows PC and adds the shared copiers with Windows' IPP driver, so the print dialog offers their options | siue-common |
 
 ## SIUE setup
 
