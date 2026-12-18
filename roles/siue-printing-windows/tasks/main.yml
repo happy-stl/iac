@@ -120,3 +120,157 @@
   loop: "{{ siue_print_queues }}"
   loop_control:
     label: "{{ item.short_name }}"
+
+  # The spooler keeps ports and printers it has already read in memory, so a
+  # replaced printer's old Internet port stays listed until it restarts.
+  notify: Restart the print spooler
+
+# Even with a neutral device ID, Windows records each copier's model (for
+# example "Kyocera TASKalfa 7003i") as a print support hardware ID,
+# PSA_KyoceraTASKalfa_..., on the printer's device. Windows' device setup then
+# matches that ID to Kyocera's print add-on (KYOCERA Print Center) and installs
+# the add-on's extension driver, psa-km.inf. From then on, whenever an app asks
+# what the copier can do (Notepad's print dialog, for one), Windows starts the
+# add-on in the background, and it waits forever for a Kyocera printer that is
+# not there: the dialog stays on "Waiting for printer connection...". The next
+# two tasks undo that, so Windows answers from its own IPP driver instead.
+#
+# Windows Update or the Store can bring the add-on back, so these run every
+# time and change nothing once the PC is clean.
+
+# Only Kyocera's extension package is removed. The Kyocera printer drivers
+# (oemsetup.inf, class Printer) stay: they are what a Kyocera queue on this PC
+# would print with.
+- name: Remove Kyocera's printer add-on extension
+  ansible.windows.win_powershell:
+    script: |
+      $ErrorActionPreference = 'Stop'
+      $Ansible.Changed = $false
+
+      # pnputil lists one block per driver package, separated by blank lines.
+      # Its labels are translated, but the INF file names are not, so pick the
+      # blocks that name psa-km.inf and read the published name (oemNN.inf)
+      # from them; that is the name /delete-driver takes.
+      $blocks = ((pnputil /enum-drivers) -join "`n") -split "\n\s*\n"
+      foreach ($block in $blocks) {
+        if ($block -notmatch '(?im)^[^:\r\n]+:\s*psa-km\.inf\s*$') { continue }
+        # Leave a psa-km.inf from another vendor alone.
+        if ($block -notmatch '(?i)kyocera') { continue }
+        $published = [regex]::Match($block, '(?i)\b(oem\d+\.inf)\b').Groups[1].Value
+        if (-not $published) { throw "psa-km.inf is installed, but its published name was not found:`n$block" }
+        $Ansible.Changed = $true
+        if ($Ansible.CheckMode) { continue }
+        $output = pnputil /delete-driver $published /uninstall /force
+        # 0 is success, 3010 success with a restart pending.
+        if ($LASTEXITCODE -notin 0, 3010) {
+          throw "pnputil could not remove $published (psa-km.inf): $($output -join ' ')"
+        }
+      }
+
+      if ($Ansible.Changed -and -not $Ansible.CheckMode) {
+        # An add-on Windows already started keeps waiting; stop it so the next
+        # print dialog starts fresh.
+        Get-CimInstance Win32_Process -Filter "Name = 'backgroundTaskHost.exe'" |
+          Where-Object { $_.CommandLine -match 'KYOCERAPrintCenter' } |
+          ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+      }
+  notify: Restart the print spooler
+
+# Windows caches the add-on it bound to each printer as device properties, and
+# deleting the extension does not clear that cache. The cache is in the
+# device's property store, which only the configuration manager may change, so
+# it is cleared through cfgmgr32. The spooler keeps its own copy of the bound
+# add-on's package in the printer's PnPData key.
+- name: Forget Kyocera's printer add-on on the copiers
+  ansible.windows.win_powershell:
+    script: |
+      $ErrorActionPreference = 'Stop'
+      $Ansible.Changed = $false
+
+      if (-not ('SiuePrinting.CfgMgr' -as [type])) {
+        Add-Type -Namespace SiuePrinting -Name CfgMgr -MemberDefinition @'
+      [StructLayout(LayoutKind.Sequential)]
+      public struct DevPropKey { public Guid FormatId; public uint PropertyId; }
+
+      [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+      public static extern int CM_Locate_DevNodeW(out uint devInst, string deviceId, uint flags);
+
+      [DllImport("cfgmgr32.dll")]
+      public static extern int CM_Get_DevNode_PropertyW(uint devInst, ref DevPropKey key,
+          out uint type, byte[] buffer, ref uint size, uint flags);
+
+      [DllImport("cfgmgr32.dll")]
+      public static extern int CM_Set_DevNode_PropertyW(uint devInst, ref DevPropKey key,
+          uint type, byte[] buffer, uint size, uint flags);
+      '@
+      }
+
+      # The cached print support app: {A925764B-...} #1 names its package, and
+      # {A8B865DD-...} #25 is the print class's record of the extension that
+      # supplied it.
+      $psaKeys = @(
+        @{ FormatId = 'A925764B-88E0-426D-AFC5-B39768BE59EB'; PropertyId = 1 },
+        @{ FormatId = 'A8B865DD-2E3D-4094-AD97-E593A70C75D6'; PropertyId = 25 }
+      )
+      $CR_SUCCESS = 0
+      $CR_BUFFER_SMALL = 26
+      $CR_NO_SUCH_VALUE = 37
+      $DEVPROP_TYPE_EMPTY = 0
+
+      $cleared = $false
+      $queues = @(
+      {% for q in siue_print_queues %}
+        '{{ q.short_name }}'
+      {% endfor %}
+      )
+      foreach ($queue in $queues) {
+        $printer = Get-Printer -Name $queue -ErrorAction SilentlyContinue
+        if (-not $printer) { continue }
+
+        # An IPP printer's port is its device under SWD\PRINTENUM.
+        $devInst = [uint32]0
+        $rc = [SiuePrinting.CfgMgr]::CM_Locate_DevNodeW([ref]$devInst, "SWD\PRINTENUM\$($printer.PortName)", 0)
+        if ($rc -eq $CR_SUCCESS) {
+          foreach ($psaKey in $psaKeys) {
+            $key = New-Object SiuePrinting.CfgMgr+DevPropKey
+            $key.FormatId = [guid]$psaKey.FormatId
+            $key.PropertyId = $psaKey.PropertyId
+            $type = [uint32]0
+            $size = [uint32]0
+            $rc = [SiuePrinting.CfgMgr]::CM_Get_DevNode_PropertyW($devInst, [ref]$key, [ref]$type, $null, [ref]$size, 0)
+            if ($rc -eq $CR_NO_SUCH_VALUE) { continue }
+            if ($rc -notin $CR_SUCCESS, $CR_BUFFER_SMALL) {
+              throw "Could not read the printer add-on cached on $queue (CONFIGRET $rc)."
+            }
+            $cleared = $true
+            if ($Ansible.CheckMode) { continue }
+            # Setting a property to the empty type deletes it.
+            $rc = [SiuePrinting.CfgMgr]::CM_Set_DevNode_PropertyW($devInst, [ref]$key, $DEVPROP_TYPE_EMPTY, $null, 0, 0)
+            if ($rc -ne $CR_SUCCESS) {
+              throw "Could not clear the printer add-on cached on $queue (CONFIGRET $rc)."
+            }
+          }
+        }
+
+        # PSAHardwareID is left alone: it is the model ID the copier reports,
+        # and it stays after the fix. Without the extension and the cached
+        # binding it does not start the add-on.
+        $pnpData = "HKLM:\SYSTEM\CurrentControlSet\Control\Print\Printers\$queue\PnPData"
+        $key = Get-Item -Path $pnpData -ErrorAction SilentlyContinue
+        if ($key -and $key.Property -contains 'PSAPackageId') {
+          $cleared = $true
+          if (-not $Ansible.CheckMode) { Remove-ItemProperty -Path $pnpData -Name PSAPackageId }
+        }
+      }
+
+      if ($cleared) {
+        $Ansible.Changed = $true
+        # An add-on Windows already started keeps waiting; stop it so the next
+        # print dialog starts fresh.
+        if (-not $Ansible.CheckMode) {
+          Get-CimInstance Win32_Process -Filter "Name = 'backgroundTaskHost.exe'" |
+            Where-Object { $_.CommandLine -match 'KYOCERAPrintCenter' } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+        }
+      }
+  notify: Restart the print spooler
