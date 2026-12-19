@@ -144,6 +144,11 @@
 - name: Remove Kyocera's printer add-on extension
   ansible.windows.win_powershell:
     script: |
+      # Lets the script run in check mode, so a dry run reports whether
+      # cleanup is needed instead of always reporting a change.
+      [CmdletBinding(SupportsShouldProcess)]
+      param()
+
       $ErrorActionPreference = 'Stop'
       $Ansible.Changed = $false
 
@@ -184,6 +189,11 @@
 - name: Forget Kyocera's printer add-on on the copiers
   ansible.windows.win_powershell:
     script: |
+      # Lets the script run in check mode, so a dry run reports whether
+      # cleanup is needed instead of always reporting a change.
+      [CmdletBinding(SupportsShouldProcess)]
+      param()
+
       $ErrorActionPreference = 'Stop'
       $Ansible.Changed = $false
 
