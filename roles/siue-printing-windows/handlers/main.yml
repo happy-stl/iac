@@ -1,0 +1,8 @@
+---
+# Restarted once, at the end of the role, when a copier was added or replaced
+# or its printer add-on binding was removed, so the spooler reads the printers
+# again without anyone having to sign out.
+- name: Restart the print spooler
+  ansible.windows.win_service:
+    name: Spooler
+    state: restarted

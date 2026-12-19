@@ -502,6 +502,13 @@ Linux machine renders the job with the Kyocera driver and adds your account ID.
 Stapling and punching are not offered: the Kyocera model file does not describe them in a form
 Windows' driver reads.
 
+On a PC with Kyocera's print add-on (KYOCERA Print Center) installed, Windows can still tie the
+add-on to the copiers later: it records each copier's model as a print support ID, and device setup
+then installs the add-on's extension. Asking the copier for its options then starts the add-on,
+which waits forever, and the print dialog stays on "Waiting for printer connection...". The Windows
+role removes that extension and the add-on Windows cached on each copier, and restarts the print
+spooler when it changed a printer, so a run fixes this without signing out.
+
 > **If `Add-Printer` fails after about 90 seconds** with "The specified WSD or IPP print device was
 > not found", the queue is still reporting the Kyocera device ID. Create the twins as in
 > [Create the shared twin queues](#2-create-the-shared-twin-queues), or run `playbooks/siue.yml`
